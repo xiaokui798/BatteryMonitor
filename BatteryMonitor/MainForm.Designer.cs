@@ -1,11 +1,16 @@
 ﻿#nullable enable
+using BatteryMonitor.Controls;
+
 namespace BatteryMonitor;
 
 partial class MainForm
 {
     private System.ComponentModel.IContainer? components = null;
     private DataGridView dgvChannels = null!;
+    private TempChartPanel chartPanel = null!;
     private TextBox txtLog = null!;
+    private StatusStrip statusStrip = null!;
+    private ToolStripStatusLabel lblStorageStatus = null!;
     private Button btnStartSim = null!;
     private Button btnStartAll = null!;
     private Button btnStopAll = null!;
@@ -13,6 +18,7 @@ partial class MainForm
     private Button btnModeHeat = null!;
     private Button btnModeFault = null!;
     private Button btnOpenLogs = null!;
+    private Button btnOpenData = null!;
     private System.Windows.Forms.Timer uiTimer = null!;
 
     protected override void Dispose(bool disposing)
@@ -26,7 +32,10 @@ partial class MainForm
     {
         components = new System.ComponentModel.Container();
         dgvChannels = new DataGridView();
+        chartPanel = new TempChartPanel();
         txtLog = new TextBox();
+        statusStrip = new StatusStrip();
+        lblStorageStatus = new ToolStripStatusLabel();
         btnStartSim = new Button();
         btnStartAll = new Button();
         btnStopAll = new Button();
@@ -34,9 +43,9 @@ partial class MainForm
         btnModeHeat = new Button();
         btnModeFault = new Button();
         btnOpenLogs = new Button();
+        btnOpenData = new Button();
         uiTimer = new System.Windows.Forms.Timer(components);
 
-        // 顶部按钮栏：启用 AutoSize + WrapContents，避免 150% DPI 下文字被裁切
         var topPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -64,17 +73,17 @@ partial class MainForm
         StyleBtn(btnModeHeat, "设为加热(1)", btnModeHeat_Click);
         StyleBtn(btnModeFault, "设为故障(2)", btnModeFault_Click);
         StyleBtn(btnOpenLogs, "打开日志目录", btnOpenLogs_Click);
+        StyleBtn(btnOpenData, "打开数据目录", btnOpenData_Click);
 
         topPanel.Controls.AddRange(new Control[]
         {
             btnStartSim, btnStartAll, btnStopAll,
             btnModeNormal, btnModeHeat, btnModeFault,
-            btnOpenLogs
+            btnOpenLogs, btnOpenData
         });
 
-        // 通道表格：列头与行高自适应 DPI
         dgvChannels.Dock = DockStyle.Top;
-        dgvChannels.Height = 230;
+        dgvChannels.Height = 200;
         dgvChannels.AllowUserToAddRows = false;
         dgvChannels.AllowUserToDeleteRows = false;
         dgvChannels.ReadOnly = true;
@@ -97,11 +106,14 @@ partial class MainForm
         dgvChannels.Columns.Add("colTime", "更新时间");
         dgvChannels.Columns.Add("colErr", "最近异常");
 
-        dgvChannels.Columns[0].FillWeight = 130; // 通道名称加宽
-        dgvChannels.Columns[1].FillWeight = 120; // 地址加宽
-        dgvChannels.Columns[2].FillWeight = 90;  // 状态
-        dgvChannels.Columns[9].FillWeight = 55;  // 告警数
-        dgvChannels.Columns[11].FillWeight = 160; // 最近异常加宽
+        dgvChannels.Columns[0].FillWeight = 130;
+        dgvChannels.Columns[1].FillWeight = 120;
+        dgvChannels.Columns[2].FillWeight = 90;
+        dgvChannels.Columns[9].FillWeight = 55;
+        dgvChannels.Columns[11].FillWeight = 160;
+
+        chartPanel.Dock = DockStyle.Top;
+        chartPanel.Height = 210;
 
         txtLog.Dock = DockStyle.Fill;
         txtLog.Multiline = true;
@@ -109,15 +121,20 @@ partial class MainForm
         txtLog.ScrollBars = ScrollBars.Vertical;
         txtLog.Font = new Font("Consolas", 9.5f);
 
+        lblStorageStatus.Text = "历史入库: 0 条  |  告警记录: 0 条  |  待补传 MES(Outbox): 0 条";
+        statusStrip.Items.Add(lblStorageStatus);
+
         uiTimer.Interval = 200;
         uiTimer.Tick += uiTimer_Tick;
 
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "BatteryMonitor - 多通道电池监控上位机（阶段 2）";
+        Text = "BatteryMonitor - 多通道电池监控上位机（阶段 3）";
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1240, 660);
+        Size = new Size(1240, 820);
         Controls.Add(txtLog);
+        Controls.Add(chartPanel);
         Controls.Add(dgvChannels);
         Controls.Add(topPanel);
+        Controls.Add(statusStrip);
     }
 }

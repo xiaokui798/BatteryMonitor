@@ -19,7 +19,8 @@ public partial class MainForm : Form
     private readonly ConcurrentQueue<string> _logQueue = new();
     private readonly List<ChannelCollector> _collectors = new();
     private readonly Dictionary<int, DataGridViewRow> _rowByChannel = new();
-    private readonly AlarmEngine _alarmEngine = new(); // 阶段 2 新增：告警引擎（阈值/防抖/滞回）
+    private readonly AlarmEngine _alarmEngine = new();
+    private readonly SqliteStorage _storage = new(); // 阶段 3 新增：SQLite WAL 落盘 + Outbox 发件箱
     private LocalMultiPlcSimulator? _sim;
 
     public MainForm()
@@ -47,7 +48,7 @@ public partial class MainForm : Form
                 cfg.Name,
                 $"{cfg.Host}:{cfg.Port}",
                 DeviceState.Disconnected.ToString(),
-                "--", "--", "--", "--", "0", "0", "0", "--", "" // 第 10 列（索引 9）为“告警”数
+                "--", "--", "--", "--", "0", "0", "0", "--", ""
             );
             var row = dgvChannels.Rows[idx];
             row.Tag = cfg.ChannelId;
@@ -58,26 +59,40 @@ public partial class MainForm : Form
             dgvChannels.Rows[0].Selected = true;
 
         uiTimer.Start();
-        AppendLog("系统就绪（阶段 2）：已启用 Serilog 文件日志 + 告警引擎（防抖 3 帧 / 滞回 3℃）");
+        UpdateStatusBar();
+        AppendLog($"系统就绪（阶段 3）：SQLite WAL 已初始化 -> {_storage.DbPath}");
     }
 
     private void AppendLog(string msg)
     {
         _logQueue.Enqueue($"[{DateTime.Now:HH:mm:ss.fff}] {msg}");
-        Log.Information("{Message}", msg); // 同步写入滚动日志文件 logs\battery-YYYYMMDD.log
+        Log.Information("{Message}", msg);
     }
 
     private void uiTimer_Tick(object? sender, EventArgs e)
     {
+        bool dirtyStats = false;
+
         while (_sampleChannel.Reader.TryRead(out var s))
         {
             if (!_rowByChannel.TryGetValue(s.ChannelId, out var row))
                 continue;
 
-            // 1. 交给告警引擎评估（返回本次新触发或新恢复的告警）
+            // 1. 阶段 3：有效采样写入 SQLite 历史表 + Outbox 发件箱 + 曲线图
+            if (s.State == DeviceState.Connected)
+            {
+                _storage.RecordSample(s);
+                chartPanel.AddPoint(s.ChannelId, s.TemperatureC);
+                dirtyStats = true;
+            }
+
+            // 2. 阶段 2：告警引擎评估 + 告警表落盘
             var alarmEvents = _alarmEngine.Evaluate(s);
             foreach (var ev in alarmEvents)
             {
+                _storage.RecordAlarm(ev);
+                dirtyStats = true;
+
                 string tag = ev.IsActive ? $"[告警触发/{ev.Level}]" : "[告警恢复]";
                 string line = $"{tag} [{ev.ChannelName}] {ev.Message}";
                 _logQueue.Enqueue($"[{ev.Timestamp:HH:mm:ss.fff}] {line}");
@@ -90,7 +105,7 @@ public partial class MainForm : Form
                     Log.Information("{Channel} {Code} {Message}", ev.ChannelName, ev.Code, ev.Message);
             }
 
-            // 2. 更新表格各列
+            // 3. 更新表格
             int activeAlarms = _alarmEngine.GetActiveCount(s.ChannelId);
             row.Cells[2].Value = s.State.ToString();
             row.Cells[3].Value = s.State == DeviceState.Connected ? $"{s.TemperatureC:F1} ℃" : "--";
@@ -103,16 +118,18 @@ public partial class MainForm : Form
             row.Cells[10].Value = s.Timestamp.ToString("HH:mm:ss");
             row.Cells[11].Value = s.LastError;
 
-            // 3. 行底色：故障/有告警优先突出显示
             row.DefaultCellStyle.BackColor = s.State switch
             {
                 DeviceState.Fault => Color.FromArgb(255, 220, 220),
                 DeviceState.Connecting => Color.FromArgb(255, 248, 225),
-                DeviceState.Connected when activeAlarms > 0 => Color.FromArgb(255, 240, 195), // 橙黄提醒有活跃告警
+                DeviceState.Connected when activeAlarms > 0 => Color.FromArgb(255, 240, 195),
                 DeviceState.Connected => Color.FromArgb(232, 248, 236),
                 _ => Color.White
             };
         }
+
+        if (dirtyStats)
+            UpdateStatusBar();
 
         int drained = 0;
         while (drained < 30 && _logQueue.TryDequeue(out var logLine))
@@ -120,6 +137,12 @@ public partial class MainForm : Form
             txtLog.AppendText(logLine + Environment.NewLine);
             drained++;
         }
+    }
+
+    private void UpdateStatusBar()
+    {
+        var (hist, alarms, pending) = _storage.GetStats();
+        lblStorageStatus.Text = $"历史入库: {hist} 条  |  告警记录: {alarms} 条  |  待补传 MES(Outbox): {pending} 条";
     }
 
     private static string FormatMode(ushort mode) => mode switch
@@ -176,7 +199,14 @@ public partial class MainForm : Form
     {
         string dir = Path.Combine(AppContext.BaseDirectory, "logs");
         Directory.CreateDirectory(dir);
-        System.Diagnostics.Process.Start("explorer.exe", dir); // 一键打开 Serilog 日志目录
+        System.Diagnostics.Process.Start("explorer.exe", dir);
+    }
+
+    private void btnOpenData_Click(object? sender, EventArgs e)
+    {
+        string dir = Path.GetDirectoryName(_storage.DbPath)!;
+        Directory.CreateDirectory(dir);
+        System.Diagnostics.Process.Start("explorer.exe", dir);
     }
 
     private async Task SendModeToSelectedAsync(ushort mode)
@@ -211,6 +241,7 @@ public partial class MainForm : Form
         foreach (var c in _collectors)
             c.Dispose();
         _sim?.Dispose();
+        _storage.Dispose();
         base.OnFormClosing(e);
     }
 }
