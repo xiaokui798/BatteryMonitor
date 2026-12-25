@@ -20,12 +20,18 @@ public partial class MainForm : Form
     private readonly List<ChannelCollector> _collectors = new();
     private readonly Dictionary<int, DataGridViewRow> _rowByChannel = new();
     private readonly AlarmEngine _alarmEngine = new();
-    private readonly SqliteStorage _storage = new(); // 阶段 3 新增：SQLite WAL 落盘 + Outbox 发件箱
+    private readonly SqliteStorage _storage = new();
+    private readonly MesReporter _mesReporter; // 阶段 4 新增：MES 断网补传 + cmdId/ACK 闭环
     private LocalMultiPlcSimulator? _sim;
 
     public MainForm()
     {
         InitializeComponent();
+        _mesReporter = new MesReporter(
+            _storage,
+            channelId => _collectors.FirstOrDefault(c => c.Config.ChannelId == channelId),
+            AppendLog
+        );
         InitChannels();
     }
 
@@ -60,7 +66,7 @@ public partial class MainForm : Form
 
         uiTimer.Start();
         UpdateStatusBar();
-        AppendLog($"系统就绪（阶段 3）：SQLite WAL 已初始化 -> {_storage.DbPath}");
+        AppendLog($"系统就绪（阶段 4）：SQLite WAL 已初始化 -> {_storage.DbPath}（MES 上报默认关闭，点击按钮开启）");
     }
 
     private void AppendLog(string msg)
@@ -142,7 +148,7 @@ public partial class MainForm : Form
     private void UpdateStatusBar()
     {
         var (hist, alarms, pending) = _storage.GetStats();
-        lblStorageStatus.Text = $"历史入库: {hist} 条  |  告警记录: {alarms} 条  |  待补传 MES(Outbox): {pending} 条";
+        lblStorageStatus.Text = $"历史入库: {hist} 条  |  告警记录: {alarms} 条  |  待补传 MES(Outbox): {pending} 条  |  MES: {_mesReporter.StatusText}";
     }
 
     private static string FormatMode(ushort mode) => mode switch
@@ -209,6 +215,37 @@ public partial class MainForm : Form
         System.Diagnostics.Process.Start("explorer.exe", dir);
     }
 
+    private async void btnToggleMes_Click(object? sender, EventArgs e)
+    {
+        if (_mesReporter.IsRunning)
+        {
+            btnToggleMes.Enabled = false;
+            try
+            {
+                await _mesReporter.StopAsync();
+                btnToggleMes.Text = "开启 MES 上报";
+                txtMesUrl.Enabled = true;
+            }
+            finally
+            {
+                btnToggleMes.Enabled = true;
+                UpdateStatusBar();
+            }
+            return;
+        }
+
+        string url = txtMesUrl.Text.Trim();
+        if (string.IsNullOrEmpty(url))
+        {
+            AppendLog("[MES] 请输入有效的 MES 地址，例如 http://127.0.0.1:8080");
+            return;
+        }
+        _mesReporter.Start(url);
+        btnToggleMes.Text = "停止 MES 上报";
+        txtMesUrl.Enabled = false;
+        UpdateStatusBar();
+    }
+
     private async Task SendModeToSelectedAsync(ushort mode)
     {
         if (dgvChannels.SelectedRows.Count == 0)
@@ -238,6 +275,7 @@ public partial class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         uiTimer.Stop();
+        _mesReporter.Dispose();
         foreach (var c in _collectors)
             c.Dispose();
         _sim?.Dispose();

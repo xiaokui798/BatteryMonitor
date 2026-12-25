@@ -19,6 +19,8 @@ partial class MainForm
     private Button btnModeFault = null!;
     private Button btnOpenLogs = null!;
     private Button btnOpenData = null!;
+    private TextBox txtMesUrl = null!;
+    private Button btnToggleMes = null!;
     private System.Windows.Forms.Timer uiTimer = null!;
 
     protected override void Dispose(bool disposing)
@@ -44,6 +46,8 @@ partial class MainForm
         btnModeFault = new Button();
         btnOpenLogs = new Button();
         btnOpenData = new Button();
+        txtMesUrl = new TextBox();
+        btnToggleMes = new Button();
         uiTimer = new System.Windows.Forms.Timer(components);
 
         var topPanel = new FlowLayoutPanel
@@ -75,11 +79,23 @@ partial class MainForm
         StyleBtn(btnOpenLogs, "打开日志目录", btnOpenLogs_Click);
         StyleBtn(btnOpenData, "打开数据目录", btnOpenData_Click);
 
+        var lblMes = new Label
+        {
+            Text = "MES:",
+            AutoSize = true,
+            Margin = new Padding(6, 9, 2, 0)
+        };
+        txtMesUrl.Text = "http://127.0.0.1:8080";
+        txtMesUrl.Width = 175;
+        txtMesUrl.Margin = new Padding(0, 5, 6, 4);
+        StyleBtn(btnToggleMes, "开启 MES 上报", btnToggleMes_Click);
+
         topPanel.Controls.AddRange(new Control[]
         {
             btnStartSim, btnStartAll, btnStopAll,
             btnModeNormal, btnModeHeat, btnModeFault,
-            btnOpenLogs, btnOpenData
+            btnOpenLogs, btnOpenData,
+            lblMes, txtMesUrl, btnToggleMes
         });
 
         dgvChannels.Dock = DockStyle.Top;
@@ -128,7 +144,7 @@ partial class MainForm
         uiTimer.Tick += uiTimer_Tick;
 
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "BatteryMonitor - 多通道电池监控上位机（阶段 3）";
+        Text = "BatteryMonitor - 多通道电池监控上位机（阶段 4）";
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1240, 820);
         Controls.Add(txtLog);
